@@ -1,8 +1,6 @@
 # From region-wide alerts to stream-specific warning: rainfall thresholds for ungauged torrents
 
-Supporting material (data, code, figures, tables) for the paper *"From region-wide alerts to stream-specific warning: rainfall thresholds
-for ungauged torrents under channel and soil-moisture uncertainty"* (submitted to *Natural Hazards*). Authors, citation and licence:
-to be added.
+Supporting material (data, code, figures, tables).
 
 **What it does.** For four ungauged torrents in the regional unit of Serres (northern Greece), stepped-inflow HEC-RAS 2D runs give the
 number of buildings reached as a function of the outlet discharge for three plausible channel states (C0 terrain only, C1 assumed channel,
