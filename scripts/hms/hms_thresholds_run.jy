@@ -1,0 +1,48 @@
+# -*- coding: utf-8 -*-
+# Runs inside HEC-HMS 4.12 (HEC-HMS.cmd -script <this file>): loads the threshold storms (data/*.csv) into rainfall.dss,
+# computes every run and writes results_peaks.csv (peak flow of every element per run).
+import os, glob
+from hec.heclib.dss import HecDss
+from hec.io import TimeSeriesContainer
+from hec.heclib.util import HecTime
+from hms.model import Project
+from hms import Hms
+PDIR = r"@PDIR@"
+dss = HecDss.open(os.path.join(PDIR, "rainfall.dss"))
+for fn in sorted(glob.glob(os.path.join(PDIR, "data", "*.csv"))):
+    meta = {}; vals = []
+    for line in open(fn):
+        line = line.strip()
+        if line.startswith("#"):
+            if "=" in line:
+                k, v = line[1:].strip().split("=", 1); meta[k] = v
+            continue
+        if line.startswith("time_end") or not line: continue
+        vals.append(float(line.split(",")[1]))
+    dtm = int(meta["dt_min"]); t = HecTime(); t.set(meta["start"]); t.addMinutes(dtm)
+    tsc = TimeSeriesContainer(); tsc.fullName = meta["dss_path"]; tsc.interval = dtm
+    tsc.times = [t.value() + dtm * i for i in range(len(vals))]; tsc.startTime = tsc.times[0]
+    tsc.values = vals; tsc.numberValues = len(vals); tsc.units = "MM"; tsc.type = "PER-CUM"
+    dss.put(tsc)
+dss.close()
+RUNS = @RUNS@
+p = Project.open(os.path.join(PDIR, "@PROJ@.hms"))
+for run in RUNS:
+    p.computeRun(run)
+p.close()
+d = HecDss.open(os.path.join(PDIR, "results_@PROJ@.dss"))
+paths = [x for x in d.getCatalogedPathnames() if "/FLOW/" in x.upper() and "UNIT GRAPH" not in x.upper() and "OBSERVED" not in x.upper()]
+w = open(os.path.join(PDIR, "results_peaks.csv"), "w")
+w.write("run,element,is_outlet,Qpeak_m3s,t_peak\n")
+done = {}
+for pth in paths:
+    parts = pth.split("/"); el = parts[2]; fpart = parts[6]
+    run = fpart[4:] if fpart.upper().startswith("RUN:") else fpart
+    key = (run, el)
+    if key in done: continue
+    cond = "/".join(parts[:4] + ["", parts[5], parts[6], ""])
+    ts = d.get(cond, True); done[key] = 1
+    vmax = max(ts.values); i = list(ts.values).index(vmax); ht = HecTime(); ht.set(ts.times[i])
+    w.write("%s,%s,%d,%.4f,%s\n" % (run, el, 1 if el == "@OUTLET@" else 0, vmax, ht.dateAndTime(4).replace(",", "")))
+w.close(); d.close()
+Hms.shutdownEngine()

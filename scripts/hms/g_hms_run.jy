@@ -1,0 +1,63 @@
+# -*- coding: utf-8 -*-
+# Paper 2. Runs inside HEC-HMS 4.12 (HEC-HMS.cmd -script <this file>).
+# COMPUTE = True : loads the storms (data/*.csv) into rainfall.dss and computes every run of the project;
+# COMPUTE = False: computes nothing and only reads an existing results DSS (used for the D3 projects).
+# Writes outlet_peaks.csv (peak and time of the outlet flow per run) and outlet_ts.csv (outlet flow every 10 min per run)
+# into OUTDIR.
+import os, glob
+from hec.heclib.dss import HecDss
+from hec.io import TimeSeriesContainer
+from hec.heclib.util import HecTime
+PDIR = r"@PDIR@"
+OUTDIR = r"@OUTDIR@"
+COMPUTE = @LOAD@
+RESULTS = os.path.join(PDIR, "results_@PROJ@.dss")
+if COMPUTE:
+    from hms.model import Project
+    dss = HecDss.open(os.path.join(PDIR, "rainfall.dss"))
+    for fn in sorted(glob.glob(os.path.join(PDIR, "data", "*.csv"))):
+        meta = {}; vals = []
+        for line in open(fn):
+            line = line.strip()
+            if line.startswith("#"):
+                if "=" in line:
+                    k, v = line[1:].strip().split("=", 1); meta[k] = v
+                continue
+            if line.startswith("time_end") or not line: continue
+            vals.append(float(line.split(",")[1]))
+        dtm = int(meta["dt_min"]); t = HecTime(); t.set(meta["start"]); t.addMinutes(dtm)
+        tsc = TimeSeriesContainer(); tsc.fullName = meta["dss_path"]; tsc.interval = dtm
+        tsc.times = [t.value() + dtm * i for i in range(len(vals))]; tsc.startTime = tsc.times[0]
+        tsc.values = vals; tsc.numberValues = len(vals); tsc.units = "MM"; tsc.type = "PER-CUM"
+        dss.put(tsc)
+    dss.close()
+    RUNS = @RUNS@
+    p = Project.open(os.path.join(PDIR, "@PROJ@.hms"))
+    n = 0
+    for run in RUNS:
+        p.computeRun(run); n += 1
+        if n % 25 == 0: print("computed %d of %d" % (n, len(RUNS)))
+    p.close()
+d = HecDss.open(RESULTS)
+paths = [x for x in d.getCatalogedPathnames() if "/FLOW/" in x.upper() and x.split("/")[2].upper() == "@OUTLET@"]
+wp = open(os.path.join(OUTDIR, "outlet_peaks.csv"), "w"); wp.write("run,Qpeak_m3s,t_peak_min\n")
+wt = open(os.path.join(OUTDIR, "outlet_ts.csv"), "w"); wt.write("run,t_min,Q_m3s\n")
+t0 = HecTime(); t0.set("01Jan2000 00:00")
+done = {}
+for pth in paths:
+    parts = pth.split("/"); fpart = parts[6]
+    run = fpart[4:] if fpart.upper().startswith("RUN:") else fpart
+    if run in done: continue
+    cond = "/".join(parts[:4] + ["", parts[5], parts[6], ""])
+    ts = d.get(cond, True); done[run] = 1
+    vals = list(ts.values); vmax = max(vals); i = vals.index(vmax)
+    wp.write("%s,%.4f,%d\n" % (run, vmax, ts.times[i] - t0.value()))
+    for tt, q in zip(ts.times, vals):
+        wt.write("%s,%d,%.4f\n" % (run, tt - t0.value(), q))
+wp.close(); wt.close(); d.close()
+print("wrote %d runs" % len(done))
+try:
+    from hms import Hms
+    Hms.shutdownEngine()
+except Exception:
+    pass
